@@ -1,0 +1,17 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    // Pin the root so the emitted tree is dist/main.js, not dist/src/main.js. Without
+    // this, tsc infers a common root across src/, test/, and prisma/ and shifts
+    // everything down a level.
+    "rootDir": "./src",
+
+    // Off deliberately. Nest's `deleteOutDir` wipes dist/ but leaves the .tsbuildinfo
+    // beside it, so an incremental build then decides the deleted outputs are still
+    // current and emits nothing for unchanged files. The result is a dist/ missing
+    // half its modules and a MODULE_NOT_FOUND at runtime, with a green build.
+    "incremental": false
+  },
+  "include": ["src/**/*"],
+  "exclude": ["node_modules", "dist", "test", "prisma", "**/*.spec.ts"]
+}

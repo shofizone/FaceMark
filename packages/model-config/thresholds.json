@@ -1,0 +1,23 @@
+{
+  "$comment": [
+    "Decision thresholds, keyed by model version (ADR-0002, CLAUDE.md rule 7).",
+    "",
+    "THIS FILE IS NORMALLY GENERATED. The real source is an ml-eval report:",
+    "  cd ml-eval && facemark-eval run --dataset data/<set> --profile ship",
+    "which recommends t_accept as the 95th percentile of a bootstrap over subjects.",
+    "",
+    "The entry below is NOT from an eval run. It is a hand-picked starting point so the",
+    "demo has something to run with, and it is flagged `provisional: true` so that fact",
+    "reaches the UI instead of being quietly forgotten."
+  ],
+  "thresholds": {
+    "w600k_mbf": {
+      "t_accept": 0.45,
+      "t_reject": 0.25,
+      "sink_score": 0.25,
+      "provisional": true,
+      "source": "hand-picked for the demo; no eval-harness report backs these numbers",
+      "note": "Typical operating range for ArcFace cosine on a small section gallery. Real values must come from ml-eval on collected data before any deployment."
+    }
+  }
+}

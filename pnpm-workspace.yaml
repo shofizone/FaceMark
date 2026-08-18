@@ -1,0 +1,18 @@
+# apps/mobile (Flutter) and ml-eval (Python) are deliberately outside this workspace —
+# they have their own toolchains and their own CI jobs.
+packages:
+  - "apps/api"
+  - "apps/admin"
+  - "packages/*"
+# Postinstall scripts run arbitrary code, so each one is an explicit decision.
+allowBuilds:
+  '@prisma/client': true # generates the typed client
+  '@prisma/engines': true # downloads query/migration engine binaries
+  prisma: true # CLI engine binaries
+  argon2: true # native password hashing addon
+  esbuild: true # platform binary
+  '@swc/core': true # platform binary, used by vitest
+  '@nestjs/core': false # postinstall is a funding banner only
+  '@scarf/scarf': false # analytics beacon — no
+  protobufjs: true # onnxruntime-web dependency
+  sharp: true # Next.js image optimisation

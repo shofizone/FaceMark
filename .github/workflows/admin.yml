@@ -1,0 +1,37 @@
+name: admin
+
+on:
+  push:
+    paths: ["apps/admin/**", "packages/model-config/**", ".github/workflows/admin.yml"]
+  pull_request:
+    paths: ["apps/admin/**", "packages/model-config/**", ".github/workflows/admin.yml"]
+
+defaults:
+  run:
+    working-directory: apps/admin
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+        working-directory: .
+
+      - name: Typecheck
+        run: pnpm exec tsc --noEmit
+
+      # Includes the ADR-0007 golden parity. Needs no browser, no model weights and no
+      # GPU, so it is cheap enough to gate every commit — and it catches the class of
+      # bug that otherwise presents as "the model is not accurate enough".
+      - name: Test
+        run: pnpm exec vitest run
+
+      - name: Build
+        run: pnpm exec next build

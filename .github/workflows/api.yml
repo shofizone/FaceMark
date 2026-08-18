@@ -1,0 +1,75 @@
+name: api
+
+on:
+  push:
+    paths: ["apps/api/**", "packages/**", ".github/workflows/api.yml"]
+  pull_request:
+    paths: ["apps/api/**", "packages/**", ".github/workflows/api.yml"]
+
+defaults:
+  run:
+    working-directory: apps/api
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: facemark
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6380:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5433/facemark?schema=public
+      APP_DATABASE_URL: postgresql://facemark_app:facemark_app@localhost:5433/facemark?schema=public
+      JWT_ACCESS_SECRET: ci-access-secret
+      JWT_REFRESH_SECRET: ci-refresh-secret
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+        working-directory: .
+
+      - run: pnpm exec prisma migrate deploy
+      - run: pnpm exec prisma generate
+
+      - name: Typecheck
+        run: pnpm exec tsc --noEmit
+
+      - name: Test
+        # Includes the ADR-0008 assertions that the application role genuinely cannot
+        # UPDATE or DELETE audit_logs. Those run against a real Postgres because that
+        # is the only place the guarantee exists.
+        run: pnpm exec vitest run
+
+      - name: Build
+        run: pnpm exec nest build
+
+      - name: Guard the audit-log grants
+        # A migration that re-grants UPDATE or DELETE on audit_logs needs two reviewers
+        # (ADR-0008). This makes such a change impossible to merge unnoticed.
+        run: |
+          if git diff --name-only origin/main...HEAD -- prisma/migrations \
+             | xargs -r grep -lE 'GRANT[[:space:]]+.*(UPDATE|DELETE).*audit_logs' ; then
+            echo "::error::Migration alters audit_logs grants — ADR-0008 requires two reviewers."
+            exit 1
+          fi

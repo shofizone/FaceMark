@@ -1,0 +1,416 @@
+// FaceMark data model.
+//
+// Read docs/adr/ before changing anything here. Several constraints in this file are
+// load-bearing legal or correctness controls, not preferences — they are marked.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Tenancy & identity
+// ---------------------------------------------------------------------------
+
+model Institution {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  settings  Json     @default("{}")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  users    User[]
+  students Student[]
+  courses  Course[]
+
+  @@map("institutions")
+}
+
+enum Role {
+  SUPER_ADMIN
+  INSTITUTION_ADMIN
+  TEACHER
+
+  @@map("role")
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+
+  @@map("user_status")
+}
+
+model User {
+  id            String     @id @default(uuid()) @db.Uuid
+  institutionId String?    @map("institution_id") @db.Uuid
+  role          Role
+  email         String     @unique
+  phone         String?
+  passwordHash  String     @map("password_hash")
+  status        UserStatus @default(ACTIVE)
+  createdAt     DateTime   @default(now()) @map("created_at")
+
+  institution   Institution?   @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  devices       Device[]
+  refreshTokens RefreshToken[]
+  sections      Section[]
+  sessions      ClassSession[]
+
+  // A SUPER_ADMIN is global and has no institution; everyone else must have one.
+  // Enforced by a CHECK constraint in the migration, because "the service layer always
+  // sets it" is exactly the assumption that breaks during a data import.
+  @@index([institutionId, role])
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  deviceId  String?   @map("device_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+  // Set when this token is exchanged. A token presented after rotation means the
+  // token was stolen and replayed — the whole family is revoked. See AuthService.
+  rotatedTo String?   @map("rotated_to") @db.Uuid
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  device Device? @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+
+  @@index([userId, revokedAt])
+  @@map("refresh_tokens")
+}
+
+enum DeviceStatus {
+  ACTIVE
+  REVOKED
+
+  @@map("device_status")
+}
+
+model Device {
+  id           String       @id @default(uuid()) @db.Uuid
+  userId       String       @map("user_id") @db.Uuid
+  platform     String
+  model        String?
+  appVersion   String?      @map("app_version")
+  // Which embedding model this device has bundled. Null until the app reports it.
+  // ADR-0005: a device whose version has no matching gallery refuses to match.
+  modelVersion String?      @map("model_version")
+  lastSyncAt   DateTime?    @map("last_sync_at")
+  status       DeviceStatus @default(ACTIVE)
+  createdAt    DateTime     @default(now()) @map("created_at")
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshTokens RefreshToken[]
+  sessions      ClassSession[]
+
+  @@index([userId, status])
+  @@map("devices")
+}
+
+// ---------------------------------------------------------------------------
+// Students, consent, courses
+// ---------------------------------------------------------------------------
+
+enum StudentStatus {
+  ACTIVE
+  INACTIVE
+
+  @@map("student_status")
+}
+
+model Student {
+  id            String        @id @default(uuid()) @db.Uuid
+  institutionId String        @map("institution_id") @db.Uuid
+  externalId    String        @map("external_id")
+  name          String
+  dob           DateTime?     @db.Date
+  status        StudentStatus @default(ACTIVE)
+  createdAt     DateTime      @default(now()) @map("created_at")
+
+  institution Institution         @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  consents    Consent[]
+  templates   FaceTemplate[]
+  enrollments SectionEnrollment[]
+  attendance  AttendanceRecord[]
+
+  @@unique([institutionId, externalId])
+  @@map("students")
+}
+
+enum ConsentType {
+  BIOMETRIC
+  RESEARCH_DATASET
+
+  @@map("consent_type")
+}
+
+model Consent {
+  id          String      @id @default(uuid()) @db.Uuid
+  studentId   String      @map("student_id") @db.Uuid
+  type        ConsentType
+  grantedBy   String      @map("granted_by")
+  grantedAt   DateTime    @map("granted_at")
+  revokedAt   DateTime?   @map("revoked_at")
+  documentRef String?     @map("document_ref")
+  version     String
+
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  // The query behind CLAUDE.md rule 3 — "is there a live biometric consent for this
+  // student" — must be an index hit, not a scan, because it sits on the enrollment
+  // hot path and a slow check is a check someone eventually caches wrongly.
+  @@index([studentId, type, revokedAt])
+  @@map("consents")
+}
+
+model Course {
+  id            String   @id @default(uuid()) @db.Uuid
+  institutionId String   @map("institution_id") @db.Uuid
+  code          String
+  title         String
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  institution Institution @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  sections    Section[]
+
+  @@unique([institutionId, code])
+  @@map("courses")
+}
+
+model Section {
+  id        String  @id @default(uuid()) @db.Uuid
+  courseId  String  @map("course_id") @db.Uuid
+  teacherId String? @map("teacher_id") @db.Uuid
+  term      String
+  schedule  Json    @default("{}")
+  geofence  Json?
+
+  // Monotonic, bumped by every gallery mutation. Clients sync deltas against it.
+  galleryVersion BigInt   @default(0) @map("gallery_version")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  course      Course              @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  teacher     User?               @relation(fields: [teacherId], references: [id], onDelete: SetNull)
+  enrollments SectionEnrollment[]
+  mutations   GalleryMutation[]
+  sessions    ClassSession[]
+
+  @@index([teacherId])
+  @@map("sections")
+}
+
+model SectionEnrollment {
+  id         String    @id @default(uuid()) @db.Uuid
+  sectionId  String    @map("section_id") @db.Uuid
+  studentId  String    @map("student_id") @db.Uuid
+  enrolledAt DateTime  @default(now()) @map("enrolled_at")
+  droppedAt  DateTime? @map("dropped_at")
+
+  section Section @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([sectionId, studentId])
+  @@index([sectionId, droppedAt])
+  @@map("section_enrollments")
+}
+
+// ---------------------------------------------------------------------------
+// Biometric templates
+// ---------------------------------------------------------------------------
+
+enum TemplateSource {
+  ENROLLMENT
+  REFRESH
+  AUTO_APPEND
+
+  @@map("template_source")
+}
+
+model FaceTemplate {
+  id        String @id @default(uuid()) @db.Uuid
+  studentId String @map("student_id") @db.Uuid
+
+  // Raw little-endian float array. Dimensionality and dtype are properties of the
+  // model version and travel in the sync payload header — ADR-0005. Nothing anywhere
+  // may assume 512-d float32.
+  vector       Bytes
+  modelVersion String @map("model_version")
+  dim          Int
+  dtype        String @default("float32")
+
+  qualityScore Decimal?       @map("quality_score") @db.Decimal(5, 4)
+  source       TemplateSource
+  active       Boolean        @default(true)
+  createdAt    DateTime       @default(now()) @map("created_at")
+
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@index([studentId, modelVersion, active])
+  @@map("face_templates")
+}
+
+enum GalleryOp {
+  UPSERT
+  DELETE
+
+  @@map("gallery_op")
+}
+
+/// Append-only per-section change log. Review gap G3.
+///
+/// Without this, a device that was offline during a consent revocation can never learn
+/// that a template was deleted — the row is gone, so the delta endpoint has nothing to
+/// report, and the device keeps matching against a template it should have dropped.
+/// That is consent revocation silently failing to propagate: the one failure mode with
+/// a regulator attached.
+model GalleryMutation {
+  id             BigInt    @id @default(autoincrement())
+  sectionId      String    @map("section_id") @db.Uuid
+  galleryVersion BigInt    @map("gallery_version")
+  op             GalleryOp
+  studentId      String    @map("student_id") @db.Uuid
+  templateId     String?   @map("template_id") @db.Uuid
+  modelVersion   String    @map("model_version")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  section Section @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+
+  @@index([sectionId, modelVersion, galleryVersion])
+  @@map("gallery_mutations")
+}
+
+model LookalikeFlag {
+  id         String   @id @default(uuid()) @db.Uuid
+  studentA   String   @map("student_a") @db.Uuid
+  studentB   String   @map("student_b") @db.Uuid
+  similarity Decimal  @db.Decimal(6, 5)
+  policy     String   @default("always_confirm")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  // Ordered pair (student_a < student_b) enforced by CHECK in the migration, so the
+  // same pair cannot be stored twice in opposite orders and then only half-found.
+  @@unique([studentA, studentB])
+  @@map("lookalike_flags")
+}
+
+// ---------------------------------------------------------------------------
+// Sessions & attendance
+// ---------------------------------------------------------------------------
+
+enum CaptureMode {
+  GROUP
+  INDIVIDUAL
+  FALLBACK_ONLY
+
+  @@map("capture_mode")
+}
+
+model ClassSession {
+  id        String @id @default(uuid()) @db.Uuid
+  sectionId String @map("section_id") @db.Uuid
+  teacherId String @map("teacher_id") @db.Uuid
+  deviceId  String @map("device_id") @db.Uuid
+
+  scheduledSlot DateTime  @map("scheduled_slot")
+  openedAt      DateTime  @map("opened_at")
+  closedAt      DateTime? @map("closed_at")
+  serverAckAt   DateTime? @map("server_ack_at")
+  captureMode   CaptureMode
+
+  // ADR-0003 / review gap G5. A session opens offline, so the device clock is not
+  // evidence — it is user-settable. We record the monotonic reading plus how stale our
+  // last server-time offset was, and let the server judge plausibility on receipt.
+  // Sessions with a stale offset are accepted and flagged, never rejected: rejecting
+  // them would break the offline promise.
+  deviceMonotonicMs BigInt @map("device_monotonic_ms")
+  serverOffsetMs    BigInt @map("server_offset_ms")
+  offsetAgeMs       BigInt @map("offset_age_ms")
+
+  /// Enrolled students at the moment the session opened. ADR-0009: absences are
+  /// resolved against this, not against the roster as it stands at close, so a student
+  /// who drops mid-session does not silently vanish from the record.
+  rosterSnapshot Json @map("roster_snapshot")
+
+  section Section            @relation(fields: [sectionId], references: [id], onDelete: Restrict)
+  teacher User               @relation(fields: [teacherId], references: [id], onDelete: Restrict)
+  device  Device             @relation(fields: [deviceId], references: [id], onDelete: Restrict)
+  records AttendanceRecord[]
+
+  @@index([sectionId, scheduledSlot])
+  @@map("class_sessions")
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  LATE
+  EXCUSED
+
+  @@map("attendance_status")
+}
+
+enum DecisionSource {
+  AUTO_MATCH
+  TEACHER_OVERRIDE
+  TEACHER_CONFIRMED_ABSENT
+  FALLBACK_MANUAL
+  FALLBACK_QR
+
+  @@map("decision_source")
+}
+
+model AttendanceRecord {
+  /// Client-generated UUIDv7. The upsert is idempotent on this — ADR-0004.
+  id        String @id @db.Uuid
+  sessionId String @map("session_id") @db.Uuid
+  studentId String @map("student_id") @db.Uuid
+
+  status         AttendanceStatus
+  decisionSource DecisionSource   @map("decision_source")
+  confidence     Decimal?         @db.Decimal(6, 5)
+
+  createdAt   DateTime  @map("created_at")
+  receivedAt  DateTime  @default(now()) @map("received_at")
+
+  session ClassSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  student Student      @relation(fields: [studentId], references: [id], onDelete: Restrict)
+
+  // Both, not either — ADR-0004. The UUID makes retries idempotent; this makes a
+  // reinstalled app or a second device unable to double-record the same student.
+  @@unique([sessionId, studentId])
+  @@index([studentId, createdAt])
+  @@map("attendance_records")
+}
+
+// ---------------------------------------------------------------------------
+// Audit
+// ---------------------------------------------------------------------------
+
+/// APPEND-ONLY. ADR-0008.
+///
+/// The application role is granted INSERT and SELECT only — no UPDATE, no DELETE — and
+/// a trigger raises as a second layer. Prisma has no way to express that, so it lives
+/// in the migration. **Any migration touching those grants needs two reviewers.**
+model AuditLog {
+  id        BigInt   @id @default(autoincrement())
+  actorId   String?  @map("actor_id") @db.Uuid
+  action    String
+  entity    String
+  entityId  String?  @map("entity_id")
+  before    Json?    @map("before_jsonb")
+  after     Json?    @map("after_jsonb")
+  deviceId  String?  @map("device_id") @db.Uuid
+  requestId String?  @map("request_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([entity, entityId, createdAt])
+  @@index([actorId, createdAt])
+  @@map("audit_logs")
+}

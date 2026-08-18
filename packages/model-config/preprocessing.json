@@ -1,0 +1,80 @@
+{
+  "config_version": "1.0.0",
+  "model_version": "w600k_mbf",
+  "status": "VERIFIED",
+  "_verification": {
+    "date": "2026-08-15",
+    "model_file": "apps/admin/public/models/w600k_mbf.onnx",
+    "model_bytes": 13616099,
+    "source": "InsightFace buffalo_s (w600k_mbf) — MobileFaceNet/ArcFace, WebFace600K",
+    "licence": "NON-COMMERCIAL RESEARCH USE ONLY — see docs/DEMO-SCOPE.md",
+    "verified_against": [
+      "ONNX graph inspection: input 'input.1' float32 [N,3,112,112], output '516' float32 [1,512], opset 11, producer pytorch 1.8",
+      "InsightFace ArcFaceONNX.get_feat reference implementation, for normalisation and channel order",
+      "InsightFace face_align.arcface_dst, for the reference landmarks"
+    ],
+    "corrections_made": [
+      "layout was NHWC, is actually NCHW — the graph is [N,3,112,112]",
+      "std was 128.0, is actually 127.5 — InsightFace uses input_std=127.5, not 128"
+    ],
+    "_note": "Both corrections would have degraded cosine similarity silently. Neither would have thrown. This is exactly the failure ADR-0007 exists to catch."
+  },
+
+  "input": {
+    "width": 112,
+    "height": 112,
+    "channel_order": "RGB",
+    "_channel_order_note": "InsightFace reads BGR via OpenCV then passes swapRB=True to blobFromImages, so the tensor reaching the model is RGB. A port that skips the swap feeds BGR and gets plausible-looking embeddings that match nobody.",
+    "dtype": "float32",
+    "layout": "NCHW",
+    "_layout_note": "Planar, channel-major: index = c * (w*h) + (y*w + x). Verified against the graph input shape [N,3,112,112]."
+  },
+
+  "normalisation": {
+    "mean": [127.5, 127.5, 127.5],
+    "std": [127.5, 127.5, 127.5],
+    "_formula": "output = (pixel - 127.5) / 127.5, giving exactly [-1, 1]",
+    "_std_note": "127.5, not 128. InsightFace's ArcFaceONNX sets input_std=127.5. Using 128 scales every value by 0.996 — small, entirely silent, and it moves borderline faces across the threshold."
+  },
+
+  "alignment": {
+    "method": "similarity_transform_5point",
+    "reference_landmarks": [
+      [38.2946, 51.6963],
+      [73.5318, 51.5014],
+      [56.0252, 71.7366],
+      [41.5493, 92.3655],
+      [70.7299, 92.2041]
+    ],
+    "_reference_source": "insightface.utils.face_align.arcface_dst",
+    "landmark_order": [
+      "left_eye",
+      "right_eye",
+      "nose_tip",
+      "mouth_left",
+      "mouth_right"
+    ],
+    "_landmark_order_note": "'Left' is image-left (smaller x), matching the reference coordinates above — not the subject's left. The browser pipeline orders paired points by x at runtime rather than trusting any detector's naming convention, because getting this backwards mirrors every crop and is invisible in the output.",
+    "interpolation": "bilinear"
+  },
+
+  "output": {
+    "dim": 512,
+    "l2_normalise": true,
+    "_dim_note": "Read this field; never hardcode 512. ADR-0005 requires dim and dtype to travel with the model version.",
+    "_normalise_note": "The model emits an unnormalised vector; the caller L2-normalises so that a dot product is cosine similarity."
+  },
+
+  "quality_gates": {
+    "_note": "Enforced at capture time so operators fix problems while the subject is still present. Provisional until Phase 0 measures the real face-pixel-size distribution.",
+    "min_face_height_px": 112,
+    "max_yaw_deg": 25,
+    "max_pitch_deg": 20,
+    "max_roll_deg": 20,
+    "min_eye_open_probability": 0.5,
+    "min_brightness": 40,
+    "max_brightness": 220,
+    "min_laplacian_variance": 100,
+    "_blur_note": "Laplacian variance is resolution-dependent, so it is computed on the aligned 112x112 crop, never the source image — otherwise the gate silently loosens for high-megapixel cameras."
+  }
+}

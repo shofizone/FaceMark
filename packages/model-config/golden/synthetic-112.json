@@ -1,0 +1,71 @@
+{
+  "_comment": [
+    "Cross-stack parity golden. Regenerate only on a model-version change.",
+    "Not a face — an arithmetic pattern, so no biometric data enters the repo.",
+    "See golden/README.md."
+  ],
+  "model_version": "w600k_mbf",
+  "config_version": "1.0.0",
+  "fixture": {
+    "size": 112,
+    "formula": "channel = (x * cx + y * cy) mod 256",
+    "coefficients": {
+      "r": {
+        "x": 7,
+        "y": 3
+      },
+      "g": {
+        "x": 5,
+        "y": 11
+      },
+      "b": {
+        "x": 13,
+        "y": 2
+      }
+    }
+  },
+  "tensor": {
+    "length": 37632,
+    "layout": "NCHW",
+    "channel_order": "RGB",
+    "fnv1a32": "49a7e3d2",
+    "spot_values": [
+      {
+        "index": 0,
+        "value": -1
+      },
+      {
+        "index": 1,
+        "value": -0.945098
+      },
+      {
+        "index": 2,
+        "value": -0.890196
+      },
+      {
+        "index": 1000,
+        "value": 0.882353
+      },
+      {
+        "index": 12544,
+        "value": -1
+      },
+      {
+        "index": 12545,
+        "value": -0.960784
+      },
+      {
+        "index": 25088,
+        "value": -1
+      },
+      {
+        "index": 25089,
+        "value": -0.898039
+      },
+      {
+        "index": 37631,
+        "value": 0.011765
+      }
+    ]
+  }
+}

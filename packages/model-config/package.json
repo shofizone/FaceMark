@@ -1,0 +1,17 @@
+{
+  "name": "@facemark/model-config",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Canonical face preprocessing constants and golden vectors, shared by server, mobile, and the eval harness",
+  "files": [
+    "preprocessing.json",
+    "thresholds.json",
+    "golden"
+  ],
+  "exports": {
+    "./preprocessing.json": "./preprocessing.json",
+    "./thresholds.json": "./thresholds.json",
+    "./golden/synthetic-112.json": "./golden/synthetic-112.json",
+    "./golden/synthetic-112-embedding.json": "./golden/synthetic-112-embedding.json"
+  }
+}

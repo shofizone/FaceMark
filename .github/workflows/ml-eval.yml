@@ -1,0 +1,52 @@
+name: ml-eval
+
+on:
+  push:
+    paths: ["ml-eval/**", ".github/workflows/ml-eval.yml"]
+  pull_request:
+    paths: ["ml-eval/**", ".github/workflows/ml-eval.yml"]
+
+defaults:
+  run:
+    working-directory: ml-eval
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - run: pip install -e ".[dev]"
+
+      - name: Lint
+        run: |
+          ruff check src tests
+          ruff format --check src tests
+
+      - name: Typecheck
+        run: mypy
+
+      - name: Test
+        run: pytest
+
+      # Proves the pipeline runs end-to-end on every commit, without needing access to
+      # the real validation dataset. The synthetic run intentionally fails some gates,
+      # so we assert it *runs*, not that it passes.
+      - name: Smoke-test the full pipeline on synthetic data
+        run: |
+          facemark-eval synth --out /tmp/synthetic --students 50 --seed 7
+          facemark-eval run --dataset /tmp/synthetic --out /tmp/report.md --profile phase0 || true
+          test -s /tmp/report.md
+          grep -q "TAR @ FAR = 0.1%" /tmp/report.md
+
+      - name: Guard against committed biometric data
+        run: |
+          if git ls-files '../ml-eval/data' | grep -vE '(README\.md|\.gitkeep)$' | grep -q .; then
+            echo "::error::Files committed under ml-eval/data/. Biometric data must never enter git history."
+            git ls-files '../ml-eval/data'
+            exit 1
+          fi

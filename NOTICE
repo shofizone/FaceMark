@@ -1,0 +1,62 @@
+FaceMark
+Copyright 2026 FaceMark contributors
+
+This product includes software developed as part of the FaceMark project,
+licensed under the Apache License, Version 2.0 (see LICENSE).
+
+================================================================================
+THIRD-PARTY MODEL WEIGHTS — READ BEFORE ANY COMMERCIAL USE
+================================================================================
+
+No model weights are committed to this repository. They are downloaded at setup
+time by `pnpm --filter @facemark/admin fetch:model`. The Apache-2.0 license in
+LICENSE covers *this project's source code only*. It does not and cannot
+re-license the following third-party artifacts, which carry their own terms:
+
+1. InsightFace `buffalo_s` face recognition weights (`w600k_mbf.onnx`)
+   Source:  https://huggingface.co/immich-app/buffalo_s
+   Upstream: https://github.com/deepinsight/insightface
+   Model:   MobileFaceNet trained with ArcFace loss on WebFace600K
+
+   *** LICENSED FOR NON-COMMERCIAL RESEARCH USE ONLY. ***
+
+   These weights may be used for research, evaluation, demonstration, and
+   portfolio purposes. They may NOT be used in a commercial product or
+   commercial deployment. Deploying FaceMark commercially requires replacing
+   this model with permissively-licensed weights, and the replacement must
+   clear the `ship` gate in `ml-eval/` before it is trusted
+   (see docs/metrics-definitions.md and docs/adr/0005-model-versioning.md).
+
+   Also recorded in docs/DEMO-SCOPE.md, docs/status.md, and
+   packages/model-config/README.md, because those are where someone will look.
+
+2. MediaPipe Face Landmarker (`face_landmarker.task`)
+   Source: https://storage.googleapis.com/mediapipe-models/face_landmarker/
+   Distributed by Google. Consult the MediaPipe model card for its current
+   terms before redistributing it.
+
+================================================================================
+THIRD-PARTY SOFTWARE
+================================================================================
+
+Runtime dependencies are declared in package.json, pubspec.yaml, and
+pyproject.toml files and retain their own licenses. Notable components:
+
+  - ONNX Runtime (Microsoft)              — MIT
+  - ONNX Runtime Web WASM artifacts       — MIT, vendored into apps/admin/public/ort
+  - @mediapipe/tasks-vision               — Apache-2.0
+  - google_mlkit_face_detection (Flutter) — MIT wrapper over Google ML Kit;
+                                            ML Kit itself is subject to the
+                                            Google APIs Terms of Service
+  - NestJS, Next.js, React, Prisma        — MIT
+  - Flutter, Dart                         — BSD-3-Clause
+  - NumPy, pandas, SciPy                  — BSD-3-Clause
+
+================================================================================
+FACE IMAGES
+================================================================================
+
+This repository contains no face photographs, face crops, or face embeddings
+derived from any person. The golden parity fixtures in
+packages/model-config/golden/ are deterministic synthetic patterns, not faces.
+See SECURITY.md and CLAUDE.md rule 1.

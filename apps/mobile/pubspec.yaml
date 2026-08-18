@@ -1,0 +1,45 @@
+name: facemark_mobile
+description: "FaceMark teacher app — the system drafts, the teacher confirms."
+publish_to: "none"
+version: 0.1.0
+
+environment:
+  sdk: ^3.9.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # Detection. ML Kit returns exactly the five landmarks ArcFace alignment needs, plus
+  # Euler angles and eye-open probabilities — so the quality gate comes free with the
+  # detector rather than needing a second model.
+  google_mlkit_face_detection: ^0.13.1
+
+  # Embedding. Deliberately ONNX Runtime and not TFLite: it runs the *same*
+  # w600k_mbf.onnx file the browser and server use, which is what makes the parity
+  # requirement in ADR-0007 something we can actually test rather than hope for.
+  # Converting to TFLite would introduce a second set of weights and a second set of
+  # numerical behaviour to keep in step forever.
+  onnxruntime: ^1.4.1
+
+  camera: ^0.11.0+2
+  image: ^4.3.0
+  image_picker: ^1.1.2
+  http: ^1.2.2
+  path_provider: ^2.1.6
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    # Model weights are NOT committed — 13 MB, non-commercial licence. Populated by
+    # `dart run tool/fetch_assets.dart`, which copies from apps/admin/public/models.
+    - assets/models/
+    # Consented, non-student fixtures for the on-device self-test.
+    - assets/test_faces/
+    # The single source of preprocessing constants, shared with web and server.
+    - assets/config/
